@@ -79,3 +79,29 @@ func TestHandEditedWildcardIsIgnored(t *testing.T) {
 		t.Fatal("valid entry next to a bad one must still apply")
 	}
 }
+
+// The CLI may edit public.json from another process (`docker exec … public
+// remove`); the running server must see it without a restart.
+func TestPublicSetSeesEditsFromAnotherProcess(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddPublic("agentics/pks-agent-git"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.IsPublic("agentics", "pks-agent-git") { // primes the cache
+		t.Fatal("want public")
+	}
+	// Bypass the store entirely, as a separate process would.
+	if err := os.WriteFile(filepath.Join(dir, "public.json"), []byte(`["tools/*"]`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s.IsPublic("agentics", "pks-agent-git") {
+		t.Fatal("removal written by another process must be seen")
+	}
+	if !s.IsPublic("tools", "x") {
+		t.Fatal("addition written by another process must be seen")
+	}
+}
