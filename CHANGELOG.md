@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/pksorensen/pks-agent-registry/compare/agent-registry-v1.5.3...agent-registry-v1.6.0) (2026-12-08)
+
+
+### Features
+
+* **registry:** public repositories with anonymous, pull-only access ([909e070](https://github.com/pksorensen/pks-agent-registry/commit/909e0709213b67870e964d2f06cbb08d01170355))
+
 ## [1.5.3](https://github.com/pksorensen/pks-agent-registry/compare/agent-registry-v1.5.2...agent-registry-v1.5.3) (2026-09-25)
 
 
