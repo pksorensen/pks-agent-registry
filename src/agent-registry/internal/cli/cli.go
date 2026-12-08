@@ -34,6 +34,8 @@ func Run(adm Admin, args []string) int {
 		return runTag(adm, args[1:])
 	case "federation":
 		return runFederation(adm, args[1:])
+	case "public":
+		return runPublic(adm, args[1:])
 	case "gc":
 		return runGC(adm)
 	default:
@@ -93,6 +95,12 @@ Usage:
                                                       it grants to the membership, not to one person.
   agent-registry federation list                      List trust bindings (id, identity, pinned, grants)
   agent-registry federation remove <id>               Remove a trust binding
+  agent-registry public add <owner>/<name>|<owner>/*  Let anyone pull this repository (or every repository of
+                                                      the owner) without credentials. Pull only — push always
+                                                      needs credentials. The repository need not exist yet.
+  agent-registry public remove <owner>/<name>|<owner>/*
+                                                      Withdraw anonymous pull for exactly that pattern
+  agent-registry public list                          List public patterns
   agent-registry gc                                   Remove blobs not referenced by any manifest
   agent-registry help                                 Show this help
 

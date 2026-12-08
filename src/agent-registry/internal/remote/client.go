@@ -318,6 +318,66 @@ func (c *Client) DeleteTrustBinding(id string) error {
 	return c.expect(resp, nil, http.StatusNoContent)
 }
 
+// -------- Public (anonymous) pull (ADR 0007) --------
+
+// publicPath turns "owner/name" or "owner/*" into the mgmt URL path. The
+// pattern is validated locally so a malformed one fails before the request.
+func publicPath(pattern string) (string, error) {
+	n, err := store.NormalizePublicPattern(pattern)
+	if err != nil {
+		return "", err
+	}
+	owner, name, _ := strings.Cut(n, "/")
+	return "/_mgmt/public/" + url.PathEscape(owner) + "/" + url.PathEscape(name), nil
+}
+
+func (c *Client) AddPublic(pattern string) (string, error) {
+	p, err := publicPath(pattern)
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.do(http.MethodPut, p, nil)
+	if err != nil {
+		return "", err
+	}
+	var body struct {
+		Pattern string `json:"pattern"`
+	}
+	if err := c.expect(resp, &body, http.StatusOK); err != nil {
+		return "", err
+	}
+	return body.Pattern, nil
+}
+
+func (c *Client) RemovePublic(pattern string) error {
+	p, err := publicPath(pattern)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(http.MethodDelete, p, nil)
+	if err != nil {
+		return err
+	}
+	return c.expect(resp, nil, http.StatusNoContent)
+}
+
+func (c *Client) ListPublic() ([]string, error) {
+	resp, err := c.do(http.MethodGet, "/_mgmt/public", nil)
+	if err != nil {
+		return nil, err
+	}
+	var body struct {
+		Public []string `json:"public"`
+	}
+	if err := c.expect(resp, &body, http.StatusOK); err != nil {
+		return nil, err
+	}
+	if body.Public == nil {
+		return []string{}, nil
+	}
+	return body.Public, nil
+}
+
 // -------- GC --------
 
 type gcResp struct {
@@ -355,5 +415,8 @@ var _ interface {
 	CreateTrustBinding(b *store.TrustBinding) (*store.TrustBinding, error)
 	ListTrustBindings() ([]*store.TrustBinding, error)
 	DeleteTrustBinding(id string) error
+	AddPublic(pattern string) (string, error)
+	RemovePublic(pattern string) error
+	ListPublic() ([]string, error)
 	GC() ([]string, error)
 } = (*Client)(nil)

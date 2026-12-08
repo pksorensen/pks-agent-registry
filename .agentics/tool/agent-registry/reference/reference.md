@@ -31,6 +31,11 @@ agent-registry repo delete <owner>/<name>            Delete a repo (all manifest
 agent-registry tag list <owner>/<name>               List tags
 agent-registry tag delete <owner>/<name>:<tag>       Delete a tag
 
+agent-registry public add <owner>/<name>|<owner>/*   Let anyone pull it without credentials (pull only)
+agent-registry public remove <owner>/<name>|<owner>/*
+                                                     Withdraw anonymous pull for exactly that pattern
+agent-registry public list                           List public patterns
+
 agent-registry gc                                    Garbage-collect unreferenced blobs
 ```
 

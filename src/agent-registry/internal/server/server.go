@@ -143,6 +143,11 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /_mgmt/repos/{owner}/{name}/tags/{tag}", s.requireAdmin(s.handleMgmtTagDelete))
 	m.HandleFunc("POST /_mgmt/gc", s.requireAdmin(s.handleMgmtGC))
 
+	// Public (anonymous) pull (ADR 0007). {name} may be "*" for a namespace.
+	m.HandleFunc("GET /_mgmt/public", s.requireAdmin(s.handleMgmtPublicList))
+	m.HandleFunc("PUT /_mgmt/public/{owner}/{name}", s.requireAdmin(s.handleMgmtPublicAdd))
+	m.HandleFunc("DELETE /_mgmt/public/{owner}/{name}", s.requireAdmin(s.handleMgmtPublicRemove))
+
 	// Federated trust bindings (ADR 0003).
 	m.HandleFunc("GET /_mgmt/federation", s.requireAdmin(s.handleMgmtFederationList))
 	m.HandleFunc("POST /_mgmt/federation", s.requireAdmin(s.handleMgmtFederationCreate))
@@ -246,24 +251,46 @@ func (s *Server) writeChallenges(w http.ResponseWriter, scope string) {
 // requireOwnerRead enforces per-repository pull scopes on top of authentication.
 // Owners with no Permissions block (legacy) and anonymous trusted-proxy reads
 // retain full read access; scoped owners are limited to their own namespace plus
-// matching PullScopes.
+// matching PullScopes. Repositories marked public (ADR 0007) are additionally
+// readable by anyone — with no credentials at all, with an anonymous token, or
+// by a signed-in principal whose own scopes do not cover them.
 func (s *Server) requireOwnerRead(next http.HandlerFunc) http.HandlerFunc {
-	return s.requireOwnerAuth(func(w http.ResponseWriter, r *http.Request) {
+	authed := s.requireOwnerAuth(func(w http.ResponseWriter, r *http.Request) {
 		owner := ownerFromContext(r.Context())
-		if !owner.CanPull(r.PathValue("owner"), r.PathValue("name")) {
-			log.Printf("pull denied: user=%q repo=%s/%s ip=%s", owner.Name, r.PathValue("owner"), r.PathValue("name"), clientIP(r))
-			// Bearer principals get a 401 with the needed scope so token-flow
-			// clients re-fetch a correctly scoped token; Basic keeps the 403.
-			if isBearerAuth(r.Context()) {
-				s.writeChallenges(w, fmt.Sprintf("repository:%s/%s:pull", r.PathValue("owner"), r.PathValue("name")))
-				writeError(w, http.StatusUnauthorized, CodeUnauthorized, "insufficient scope for this repository")
-				return
-			}
-			writeError(w, http.StatusForbidden, CodeDenied, "not authorized to pull this repository")
+		repoOwner, repoName := r.PathValue("owner"), r.PathValue("name")
+		// An anonymous token is honoured only while the repository is still
+		// public, so withdrawing public access bites at once rather than when
+		// the token expires.
+		allowed := owner.CanPull(repoOwner, repoName)
+		if owner != nil && owner.Name == anonymousSub {
+			allowed = false
+		}
+		if allowed {
+			next(w, r)
 			return
 		}
-		next(w, r)
+		if s.cfg.Store.IsPublic(repoOwner, repoName) {
+			s.servePublicRead(w, r.WithContext(contextWithPublicOnly(r.Context())), next)
+			return
+		}
+		log.Printf("pull denied: user=%q repo=%s/%s ip=%s", owner.Name, repoOwner, repoName, clientIP(r))
+		// Bearer principals get a 401 with the needed scope so token-flow
+		// clients re-fetch a correctly scoped token; Basic keeps the 403.
+		if isBearerAuth(r.Context()) {
+			s.writeChallenges(w, fmt.Sprintf("repository:%s/%s:pull", repoOwner, repoName))
+			writeError(w, http.StatusUnauthorized, CodeUnauthorized, "insufficient scope for this repository")
+			return
+		}
+		writeError(w, http.StatusForbidden, CodeDenied, "not authorized to pull this repository")
 	})
+	return func(w http.ResponseWriter, r *http.Request) {
+		// The trusted-proxy operator path keeps its own semantics; only
+		// requests outside it are considered for anonymous public reads.
+		if !s.isTrustedProxySource(r) && s.tryAnonymousPublic(w, r, next) {
+			return
+		}
+		authed(w, r)
+	}
 }
 
 // isTrustedProxySource reports whether the request originated from a *trusted internal

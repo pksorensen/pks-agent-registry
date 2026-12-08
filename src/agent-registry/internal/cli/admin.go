@@ -29,6 +29,11 @@ type Admin interface {
 	ListTrustBindings() ([]*store.TrustBinding, error)
 	DeleteTrustBinding(id string) error
 
+	// Public (anonymous) pull (ADR 0007)
+	AddPublic(pattern string) (string, error)
+	RemovePublic(pattern string) error
+	ListPublic() ([]string, error)
+
 	// Maintenance
 	GC() ([]string, error)
 }

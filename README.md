@@ -23,6 +23,7 @@ The same binary is also an **admin CLI** — invoke any non-`serve` subcommand v
 | **Repository** | `<owner>/<name>` — materializes on first push. No pre-creation needed. |
 | **Tag** | A pointer from a string name (`latest`, `v1.2.3`) to a manifest digest. |
 | **Blob** | Content-addressed bytes (image layer or config). Deduplicated across all owners by sha256 digest. |
+| **Public repository** | A repository (or `owner/*` namespace) anyone may **pull** without credentials. Off by default; push is never public. See [Public images](#public-images). |
 
 ## Environment Variables
 
@@ -54,6 +55,7 @@ $USER_DATA_DIR/
     manifests/<digest-hex>.mediatype   # one-line text file
     tags/<tag>                         # text file containing "sha256:..."
   owners/<owner>.json                  # {name, passwordHash (bcrypt), createdAt}
+  public.json                          # ["agentics/pks-agent-git", "tools/*"] — anonymous pull (ADR 0007)
 ```
 
 Everything is plain files — `tar`-friendly backups, no embedded database.
@@ -264,6 +266,11 @@ agent-registry repo delete <owner>/<name>
 agent-registry tag list <owner>/<name>
 agent-registry tag delete <owner>/<name>:<tag>
 
+# Public images (anonymous pull, ADR 0007)
+agent-registry public add <owner>/<name>       # or <owner>/* for a whole namespace
+agent-registry public remove <owner>/<name>
+agent-registry public list
+
 # Maintenance
 agent-registry gc                              # remove blobs not referenced by any manifest
 agent-registry serve                           # run the HTTP server (default if no subcommand)
@@ -291,6 +298,9 @@ Disabled unless `REGISTRY_ADMIN_TOKEN` is set. All endpoints require `Authorizat
 | `DELETE` | `/_mgmt/repos/{owner}/{name}`                   | Delete a repo |
 | `GET`    | `/_mgmt/repos/{owner}/{name}/tags`              | List tags |
 | `DELETE` | `/_mgmt/repos/{owner}/{name}/tags/{tag}`        | Delete a tag |
+| `GET`    | `/_mgmt/public`                                 | List public patterns — `{public: [...]}` |
+| `PUT`    | `/_mgmt/public/{owner}/{name}`                  | Make a repo public (`{name}` may be `*` for the whole namespace) |
+| `DELETE` | `/_mgmt/public/{owner}/{name}`                  | Withdraw anonymous pull (404 if not public) |
 | `POST`   | `/_mgmt/gc`                                     | Run blob garbage collection |
 
 The future web UI in `agentic-live-www` will consume this API.
@@ -303,6 +313,23 @@ The future web UI in `agentic-live-www` will consume this API.
 - **Federated identities** authenticate with a JWT presented as the Basic password at `GET /token`, matched against a trust binding. GitHub Actions, Keycloak, and explicitly approved Azure managed identities are supported. The token realm itself stays ours — external identity providers are credential types, not the realm.
 
 When `REGISTRY_PUBLIC_URL` is set, `/v2/` 401s also advertise a `Bearer realm="<url>/token"` challenge and `/token` mints 30-minute, scope-limited registry tokens. Enforcement of those is stateless, so revoking access takes effect at token expiry.
+
+### Public images
+
+`agent-registry public add agentics/pks-agent-git` lets anyone pull that
+repository with no credentials ([ADR 0007](docs/adr/0007-public-anonymous-pull.md)):
+
+```bash
+docker pull registry.agentics.dk/agentics/pks-agent-git:1.1.0   # no docker login needed
+```
+
+Docker takes the standard anonymous route — `/v2/` 401, then `/token` without
+credentials, which returns a **pull-only** token for the public part of the
+requested scopes (non-public scopes still get the 401). Plain `GET`/`HEAD` with
+no `Authorization` header also work on a public repository's manifests, tags
+and blobs. Blob reads through a public repository are limited to blobs its own
+manifests reference. Push, `/v2/_catalog` and every non-public repository
+behave exactly as before.
 
 ## Deployment
 

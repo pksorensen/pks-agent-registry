@@ -254,8 +254,8 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	}
 	user, pass, ok := r.BasicAuth()
 	if !ok {
-		w.Header().Set("WWW-Authenticate", `Basic realm="registry-token"`)
-		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "authentication required")
+		// No credentials: only public repositories can be granted (ADR 0007).
+		s.handleAnonymousToken(w, r)
 		return
 	}
 	p, ok := s.resolvePrincipal(user, pass)
@@ -265,7 +265,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	granted := grantAccess(p, parseScopes(r))
+	granted := s.grantWithPublic(p, parseScopes(r))
 	jwt, expiresIn, issuedAt, err := token.Mint(s.cfg.TokenKey, s.cfg.TokenKid, tokenIssuer, s.service(), p.sub, p.ownerNS, granted, time.Now())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, CodeUnsupported, "token minting failed")
